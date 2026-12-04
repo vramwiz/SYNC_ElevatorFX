@@ -388,7 +388,7 @@ begin
   for Stage := Low(TTiming) to High(TTiming) do Settings.Timing[Stage] := TRACK_TIMING[Stage].Initial;
   S := MakeSchedule(Settings);
   Sprite := True;
-  SetSelect('演出モード',Ord(pfBackSprite));
+  SetSelect('視点',Ord(pfBackSprite));
   At(0);
   Check((Pose.Yaw = 0) and HasDoor(Pose) and SameValue(EyeDistance,BackHallEntryDistance,1E-7),
     'Back sprite begins in the hall facing the cabin');
@@ -481,7 +481,7 @@ begin
   for Stage := Low(TTiming) to High(TTiming) do Settings.Timing[Stage] := TRACK_TIMING[Stage].Initial;
   S := MakeSchedule(Settings);
   Sprite := True;
-  SetSelect('演出モード',Ord(pfFrontSprite));
+  SetSelect('視点',Ord(pfFrontSprite));
   At(0);
   Check(SameValue(Pose.Yaw,Pi,1E-7) and HasDoor(Pose) and
     (SpriteCameraDistance/Pose.ProjectionDepth < -DoorZ),'Front sprite starts inside, facing the door');
@@ -530,6 +530,132 @@ begin
   end;
 end;
 
+procedure CheckAddedKinds(const S: TSchedule);
+const
+  ViewNames: array[TPerformance] of string = ('POV','Front','Back');
+var
+  Kind: TElevatorKind;
+  View: TPerformance;
+  Raster: TPovRaster;
+  Prefix: string;
+  Closed: Cardinal;
+  Choices: PFILTER_ITEM_SELECT;
+
+  procedure Capture(const Name: string; Clock: Double);
+  var
+    I, Opaque: Integer;
+  begin
+    Render(Clock);
+    if Sprite then
+      CaptureSpriteView(Raster,Prefix+Name)
+    else
+    begin
+      Opaque := 0;
+      for I := 0 to Width*Height-1 do
+        if Pixels[I*4+3] = 255 then Inc(Opaque);
+      Check(Opaque >= Width*Height*0.995,'POV scene has complete coverage in '+Prefix+Name);
+      SaveFrame(Prefix+Name);
+    end;
+  end;
+
+begin
+  Choices := PFILTER_ITEM_SELECT(Item('種類','select'));
+  Raster := TPovRaster.Create;
+  try
+    for Kind := ekHome to High(TElevatorKind) do
+    begin
+      Check((string((Choices^.List+Ord(Kind))^.Name) = string(KIND_NAMES[Kind])) and
+        ((Choices^.List+Ord(Kind))^.Value = Ord(Kind)),'Kind selection');
+      SetSelect('種類',Ord(Kind));
+      for View := Low(TPerformance) to High(TPerformance) do
+      begin
+        SetSelect('視点',Ord(View));
+        Sprite := View <> pfFirstPerson;
+        Prefix := Format('%d-%s-',[Ord(Kind),ViewNames[View]]);
+        Closed := Render(0);
+        Capture('01-closed',0);
+        Capture('02-boarding',(S.StartBoard+S.EndBoard)*0.5);
+        Capture('03-turn',(S.StartTurn+S.EndTurn)*0.5);
+        Capture('04-riding',S.StartTravel+0.75);
+        Capture('05-exiting',(S.StartExit+S.Finish)*0.5);
+        Check(Render(0) = Closed,'Backward seek for '+Prefix);
+      end;
+    end;
+  finally
+    Raster.Free;
+  end;
+  SetSelect('種類',Ord(ekStandard));
+end;
+
+procedure CheckGlassVista(const S: TSchedule);
+var
+  Raster: TPovRaster;
+  BeforeMotion: TBytes;
+  I, Changed: Integer;
+  Arrived: Cardinal;
+
+  function DoorHasGlazing: Boolean;
+  var
+    Vertex: PVertex;
+    J: Integer;
+    DoorDepth: Double;
+  begin
+    Render(S.StartTravel+0.7);
+    DoorDepth := -DoorZ*SpriteCameraDistance/SpriteCabinEyeDistance;
+    Vertex := Data.Memory;
+    for J := 0 to Data.Size div SizeOf(TVertexColorNorm)-1 do
+    begin
+      if (Vertex^.A < 1) and (Abs(Vertex^.X) < 320) and
+        (Abs(Vertex^.Z-DoorDepth) < 45) then Exit(True);
+      Inc(Vertex);
+    end;
+    Result := False;
+  end;
+
+  procedure Capture(const Name: string; Clock: Double);
+  begin
+    Render(Clock);
+    CaptureSpriteView(Raster,Name);
+  end;
+
+begin
+  Sprite := True;
+  SetSelect('種類',Ord(ekGlass));
+  SetSelect('視点',Ord(pfBackSprite));
+  Check(not DoorHasGlazing,'Panoramic elevator has opaque doors by default');
+  SetSelect('扉の方式',Ord(dsGlass));
+  Check(DoorHasGlazing,'Glass doors remain selectable as an override');
+  SetSelect('扉の方式',-1);
+
+  SetSelect('視点',Ord(pfFrontSprite));
+  SetTrack('乗車階',1);
+  SetTrack('目的階',2);
+  Raster := TPovRaster.Create;
+  try
+    Capture('Glass-up-01',S.StartTravel+0.75);
+    BeforeMotion := Copy(Pixels);
+    Capture('Glass-up-02',S.StartTravel+1.20);
+    Capture('Glass-up-03',S.StartTravel+1.65);
+    Changed := 0;
+    for I := 0 to Width*Height-1 do
+      if Abs(Integer(Pixels[I*4])-BeforeMotion[I*4]) > 12 then Inc(Changed);
+    Check(Changed > Width*Height div 250,'Passing floors are visible through the cabin glass');
+    Arrived := Render(S.Arrive+0.01);
+    Check(Render(S.ArrivalOpen-0.01) = Arrived,'Window scenery stops on arrival');
+
+    SetTrack('乗車階',2);
+    SetTrack('目的階',1);
+    Capture('Glass-down-01',S.StartTravel+0.75);
+    Capture('Glass-down-02',S.StartTravel+1.20);
+    Capture('Glass-down-03',S.StartTravel+1.65);
+  finally
+    Raster.Free;
+  end;
+  SetTrack('乗車階',1);
+  SetTrack('目的階',6);
+  SetSelect('種類',Ord(ekStandard));
+  SetSelect('視点',Ord(pfBackSprite));
+end;
 
 procedure CheckAudio(const S: TSchedule);
   procedure At(T: Double; Expected: Boolean);
@@ -561,6 +687,7 @@ var
   Uninitialize: TUninitialize;
   GetTable: TGetTable;
   Schedule: TSchedule;
+  ViewItem: PFILTER_ITEM_SELECT;
 begin
   Required := GetProcAddress(Dll,'RequiredVersion');
   Initialize := GetProcAddress(Dll,'InitializePlugin');
@@ -574,6 +701,15 @@ begin
     Check((Table <> nil) and (string(Table^.Name) = 'エレベーター演出') and
       (string(Table^.Label_) = 'SYNC') and (Table^.Flag = 23),'Object registration');
     Check(Pos('SYNC_ElevatorFX',string(Table^.Information)) > 0,'Plugin information');
+    ViewItem := PFILTER_ITEM_SELECT(Item('視点','select'));
+    Check(ViewItem^.Value = Ord(pfFirstPerson),'Default viewpoint');
+    with ViewItem^.List^ do
+      Check((string(Name) = '一人称') and (Value = Ord(pfFirstPerson)),'First-person selection');
+    with (ViewItem^.List + 1)^ do
+      Check((string(Name) = '正面') and (Value = Ord(pfFrontSprite)),'Front selection');
+    with (ViewItem^.List + 2)^ do
+      Check((string(Name) = '背面') and (Value = Ord(pfBackSprite)),'Back selection');
+    Check((ViewItem^.List + 3)^.Name = nil,'Viewpoint list terminator');
     Scene.Width := 640;
     Scene.Height := 360;
     Scene.Rate := 30;
@@ -597,10 +733,12 @@ begin
       CheckPov(Schedule);
       CheckFrontSprite;
       CheckBackSprite;
+      CheckAddedKinds(Schedule);
+      CheckGlassVista(Schedule);
       Check(CameraCalls = 0,'Older host never reads the newer camera API');
-      SetSelect('演出モード',Ord(pfFirstPerson));
+      SetSelect('視点',Ord(pfFirstPerson));
       CheckAudio(Schedule);
-      SetSelect('演出モード',Ord(pfBackSprite));
+      SetSelect('視点',Ord(pfBackSprite));
     finally
       Table^.Func_Destroy(1,Video.UserData);
     end;
@@ -633,7 +771,8 @@ begin
       Data.Free;
       FreeLibrary(Dll);
     end;
-    Writeln('PASS: AUF2 registration, both camera APIs, 3 modes, 35 presets, timeline, seek and audio');
+    Writeln(Format('PASS: AUF2 registration, both camera APIs, 3 viewpoints, %d presets, timeline, seek and audio',
+      [(Ord(High(TElevatorEra))+1)*(Ord(High(TElevatorKind))+1)]));
   except
     on E: Exception do
     begin

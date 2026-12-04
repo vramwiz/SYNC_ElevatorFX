@@ -1,33 +1,29 @@
-# SYNC_WeatherFX のZIP配布
+﻿# SYNC_ElevatorFX の配布 ZIP
 
-`make_release_zip.bat`を実行すると、ビルド済みの`SYNC_WeatherFX.auf2`を`SYNC_WeatherFX.zip`へ梱包し、`SYNC_WeatherFX.catalog.json`の末尾バージョンへ実物のXXH3-128を設定します。
+このフォルダーの make_release_zip.bat は、ビルド済みの Win64 Release 版を SYNC_ElevatorFX.zip に梱包し、SYNC_ElevatorFX.catalog.json の末尾のバージョンへ同梱 AUF2 の XXH3-128 を記録します。
 
-## 作成前の準備
+## 作成手順
 
-- Win64 Release構成の本体を用意します。標準の参照先は`C:\ProgramData\aviutl2\Plugin\SYNC_WeatherFX`です。
-- 初回の正式バージョンは**v1.0.0**です。本体の表示バージョンとJSONを合わせ、JSONの`release_date`を実際の公開日へ設定します。コピー元や内部検証版の履歴は引き継ぎません。
-- ハッシュ計算には[xxHash公式v0.8.4のWindows版](https://github.com/Cyan4973/xxHash/releases/download/v0.8.4/xxhsum_win64_v0_8_4.zip)の`xxhsum.exe`を使用します。`Win64\Dependencies\xxHash-0.8.4\xxhsum.exe`へ配置するか、PATHへ登録します。
+1. SYNC_ElevatorFX.dproj を Win64 Release でビルドします。標準の出力先は C:\ProgramData\aviutl2\Plugin\SYNC_ElevatorFX です。
+2. xxhsum.exe を Win64\Dependencies\xxHash-0.8.4\ に配置するか、PATH に登録します。 [xxHash の Windows 版](https://github.com/Cyan4973/xxHash/releases/tag/v0.8.4)
+3. Setup\make_release_zip.bat を実行します。配布 ZIP とカタログは Setup に出力されます。
 
-```bat
-setup\make_release_zip.bat
-```
+ビルド済み本体と xxhsum.exe の場所を明示する例です。
 
-参照先を明示する場合:
+~~~bat
+Setup\make_release_zip.bat -ReleaseDirectory "D:\Release\SYNC_ElevatorFX" -XxhsumPath "D:\Tools\xxhsum.exe"
+~~~
 
-```bat
-setup\make_release_zip.bat -ReleaseDirectory "D:\Release\SYNC_WeatherFX" -XxhsumPath "D:\Tools\xxhsum.exe"
-```
+## 配布内容
 
-## ZIPの内容
-
-```text
-SYNC_WeatherFX/
-  SYNC_WeatherFX.auf2
+~~~text
+SYNC_ElevatorFX/
+  SYNC_ElevatorFX.auf2
   README.md
   LICENSE
   COMPONENT_NOTICES.md
-```
+~~~
 
-同梱READMEはプロジェクトルートの`README.md`から生成します。画像・GIFのリンクはGitHubのソース公開先を参照します。JSONのアンインストール対象は製品専用の`SYNC_WeatherFX`フォルダー1件です。
+カタログの初回項目は本体の表示バージョン v0.1.0 に合わせています。公開時は release_date を実際の公開日に合わせ、ZIP とカタログを同じバージョンの GitHub Release に添付します。
 
-バッチはビルドやアプリの起動、GitHubへの公開を行いません。作成後はZIPの内容・本体のバージョン・JSONの公開日を確認し、GitHubリリースのタグを`v1.0.0`に合わせてZIPとJSONを公開します。
+カタログによる導入と削除の単位は、製品専用の SYNC_ElevatorFX フォルダーです。

@@ -17,12 +17,12 @@ implementation
 uses System.Math, AviUtl2FilterTypes, PluginFilterTable, Motion_Gaze;
 
 const
-  ModeName = '演出モード';
+  ModeName = '視点';
   ColorCheckName = 'プリセット配色を使う';
   AutoAppearance = 'プリセットに合わせる';
   ModeOptions: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
-    (Name:'一人称視点'; Value:Ord(pfFirstPerson)), (Name:'正面立ち絵'; Value:Ord(pfFrontSprite)),
-    (Name:'背面立ち絵'; Value:Ord(pfBackSprite)), (Name:nil; Value:0));
+    (Name:'一人称'; Value:Ord(pfFirstPerson)), (Name:'正面'; Value:Ord(pfFrontSprite)),
+    (Name:'背面'; Value:Ord(pfBackSprite)), (Name:nil; Value:0));
   ColorNames: array[TColorRole] of PWideChar = ('扉・金属部', 'かご内壁', 'かご床', '表示・アクセント');
 
 var
@@ -70,6 +70,7 @@ begin
   Options(DOOR_NAMES,DoorOptions,True);
   Options(INDICATOR_NAMES,IndicatorOptions,True);
   AddSelect(ModeItem,ModeName,Ord(pfFirstPerson),@ModeOptions[0]);
+  AddSelect(KindItem,'種類',Ord(ekStandard),@KindOptions[0]);
   AddTrack(FromFloor,'乗車階',1,-99,99,1);
   AddTrack(ToFloor,'目的階',6,-99,99,1);
 
@@ -79,7 +80,6 @@ begin
 
   AddGroup(ModelGroup,'エレベーターと背景',0);
   AddSelect(EraItem,'年代',Ord(eeReiwa),@EraOptions[0]);
-  AddSelect(KindItem,'種類',Ord(ekStandard),@KindOptions[0]);
   AddSelect(DoorItem,'扉の方式',-1,@DoorOptions[0]);
   AddSelect(IndicatorItem,'階数表示',-1,@IndicatorOptions[0]);
   AddCheck(Hall,'ホール背景を描画',1);
