@@ -35,6 +35,7 @@ function Add(const A, B: TVec3): TVec3; inline;
 function Subtract(const A, B: TVec3): TVec3; inline;
 function Scale(const V: TVec3; Factor: Single): TVec3; inline;
 function Dot(const A, B: TVec3): Single; inline;
+function Cross(const A, B: TVec3): TVec3;
 
 implementation
 

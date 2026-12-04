@@ -10,7 +10,7 @@ uses ElevatorFX_Settings, ElevatorFX_Timeline, ElevatorFX_Mesh;
 
 type
   TScenePart = (spCabin, spCabinDepthDetails, spCabinFaceDetails, spEntrance, spFacade,
-    spHall, spSpriteSurround, spVista, spShaft, spDoors, spHallDisplay, spCabDisplay, spRearDisplay);
+    spHall, spSpriteSurround, spVista, spShaft, spDoors, spHallDisplay, spHallSideDisplay, spCabDisplay);
 
   TElevatorModel = class
   private
@@ -45,6 +45,10 @@ implementation
 
 uses System.Math, ElevatorFX_Geometry, ElevatorFX_Displays;
 
+const
+  HallSide = 1210;
+  HallCeiling = -770;
+
 function TElevatorModel.Part(Kind: TScenePart): TMeshBuilder;
 begin
   Result := FParts[Kind];
@@ -58,14 +62,16 @@ begin
   case Kind of
     spCabinDepthDetails: Result := not Sprite;
     spCabinFaceDetails: Result := Sprite;
-    spDoors, spCabDisplay: Result := not Pose.HideNearDoor;
-    spFacade, spHallDisplay: Result := Settings.Hall and
-      ((Settings.Performance = pfBackSprite) or (not Sprite and (Pose.Direction = 0)));
-    spHall: Result := Settings.Hall and (Sprite or (Pose.Direction = 0));
+    spEntrance, spDoors, spCabDisplay: Result := not Pose.FrontCabinOnly;
+    spFacade, spHall: Result := Settings.Hall and not Pose.FrontCabinOnly and
+      (Sprite or (Pose.Direction = 0));
+    spHallDisplay: Result := Settings.Hall and not Sprite and (Pose.Direction = 0);
+    spHallSideDisplay: Result := Settings.Hall and Sprite and
+      (Pose.Yaw = 0) and not Pose.FrontCabinOnly;
     spSpriteSurround: Result := Settings.Hall and Sprite;
     spShaft: Result := Settings.Hall and (Pose.Direction <> 0) and
-      (Settings.Appearance.Door in [dsGlass,dsLattice]) and not Pose.HideNearDoor;
-    spRearDisplay: Result := Settings.Performance = pfFrontSprite;
+      ((Settings.Performance = pfBackSprite) or
+       (not Sprite and (Settings.Appearance.Door in [dsGlass,dsLattice])));
   else
     Result := True;
   end;
@@ -73,9 +79,14 @@ end;
 
 function PartY(Kind: TScenePart; const Pose: TFramePose): Single;
 begin
-  Result := 0;
-  if Kind = spShaft then Result := (Pose.FloorPosition-Floor(Pose.FloorPosition))*305;
-  if Kind = spVista then Result := Pose.FloorPosition*122;
+  case Kind of
+    spCabin, spCabinDepthDetails, spCabinFaceDetails, spEntrance, spCabDisplay, spDoors:
+      Result := Pose.CabinOffsetY;
+    spShaft: Result := (Pose.FloorPosition-Floor(Pose.FloorPosition))*305;
+    spVista: Result := Pose.FloorPosition*122;
+  else
+    Result := 0;
+  end;
 end;
 
 procedure TElevatorModel.BuildCabin(const A: TAppearance);
@@ -207,18 +218,18 @@ begin
     CabinCeiling,CabinFloor,DoorZ+2,DoorZ+14);
   Box(FParts[spEntrance],Shade(A.Colors[crWall],1.08),DoorHalf+52,CabinSide,
     CabinCeiling,CabinFloor,DoorZ+2,DoorZ+14);
-  ZFace(FParts[spFacade],Facade,-1210,-DoorHalf-52,-770,CabinFloor,DoorZ-38,True);
-  ZFace(FParts[spFacade],Facade,DoorHalf+52,1210,-770,CabinFloor,DoorZ-38,True);
-  ZFace(FParts[spFacade],Facade,-DoorHalf-52,DoorHalf+52,-770,CabinCeiling,DoorZ-38,True);
-  ZFace(FParts[spFacade],Shade(Facade,0.81),-1210,-DoorHalf-52,344,CabinFloor,DoorZ-39,True);
-  ZFace(FParts[spFacade],Shade(Facade,0.81),DoorHalf+52,1210,344,CabinFloor,DoorZ-39,True);
+  ZFace(FParts[spFacade],Facade,-HallSide,-DoorHalf-52,HallCeiling,CabinFloor,DoorZ-38,True);
+  ZFace(FParts[spFacade],Facade,DoorHalf+52,HallSide,HallCeiling,CabinFloor,DoorZ-38,True);
+  ZFace(FParts[spFacade],Facade,-DoorHalf-52,DoorHalf+52,HallCeiling,CabinCeiling,DoorZ-38,True);
+  ZFace(FParts[spFacade],Shade(Facade,0.81),-HallSide,-DoorHalf-52,344,CabinFloor,DoorZ-39,True);
+  ZFace(FParts[spFacade],Shade(Facade,0.81),DoorHalf+52,HallSide,344,CabinFloor,DoorZ-39,True);
 end;
 
 procedure TElevatorModel.BuildHall(const A: TAppearance);
 const
-  Width = 1210;
+  Width = HallSide;
   EndZ = -5450;
-  Ceiling = -770;
+  Ceiling = HallCeiling;
 var
   Tiles, Wall, Trim: Cardinal;
   I, J, Side, X, Z: Integer;
@@ -256,9 +267,11 @@ begin
     X := Side*Width;
     XFace(FParts[spHall],Wall,X,Ceiling,CabinFloor,EndZ,DoorZ,Side < 0);
     XFace(FParts[spHall],Trim,X-Side,334,CabinFloor,EndZ,DoorZ,Side < 0);
-    for J := 1 to 5 do
+    for J := 0 to 5 do
     begin
-      Z := DoorZ-J*835;
+      // かご側を向いて降車するときにも、両側の区画が画角に入る。
+      if J = 0 then Z := DoorZ-405
+      else Z := DoorZ-J*835;
       XFace(FParts[spHall],Shade(Trim,0.92),X-Side,-495,341,Z-185,Z+185,Side < 0);
       XFace(FParts[spHall],Shade(Trim,1.21),X-2*Side,-455,327,Z-165,Z+165,Side < 0);
     end;
@@ -291,7 +304,7 @@ var
 begin
   FParts[spSpriteSurround].Clear;
   Extent := 6800;
-  FloorY := CabinFloor+5;
+  FloorY := CabinFloor+28;
   CeilingY := -783;
   if A.Kind in [ekGlass,ekConstruction,ekMine] then
   begin
@@ -300,7 +313,7 @@ begin
     FloorY := 3040;
     CeilingY := -5200;
   end;
-  // かごと通路の周囲にも床、天井、壁を設け、反転中・降車中の画角を覆う。
+  // かごと通路の周囲にも床、天井、壁を設け、乗降中の画角を覆う。
   YFace(FParts[spSpriteSurround],Tiles,-Extent,Extent,FloorY,-Extent,Extent);
   YFace(FParts[spSpriteSurround],Shade(Wall,0.83),-Extent,Extent,CeilingY,-Extent,Extent,True);
   XFace(FParts[spSpriteSurround],Shade(Wall,0.92),-Extent,-5400,4200,-Extent,Extent,True);
@@ -461,11 +474,11 @@ begin
      ((A.Indicator = isNeedle) and (FNeedlePosition <> Pose.FloorPosition)) then
   begin
     FParts[spHallDisplay].Clear;
+    FParts[spHallSideDisplay].Clear;
     FParts[spCabDisplay].Clear;
-    FParts[spRearDisplay].Clear;
     FloorDisplay(FParts[spHallDisplay],A,Schedule,Pose,0,-537,DoorZ-46,True);
+    FloorDisplay(FParts[spHallSideDisplay],A,Schedule,Pose,408,-160,DoorZ-46,True,0.58);
     FloorDisplay(FParts[spCabDisplay],A,Schedule,Pose,0,-535,DoorZ+24,False);
-    FloorDisplay(FParts[spRearDisplay],A,Schedule,Pose,0,-525,CabinBack-2,True,True);
   end;
   FAppearance := A;
   FOpen := Pose.DoorOpen;

@@ -42,11 +42,11 @@ var
   Age,Value: Double;
 begin
   Value := 0.18*Motor(Seconds-Schedule.StartOpen,Schedule.StartBoard-Schedule.StartOpen,MotorPitch*1.79);
-  Value := Value+0.2*Motor(Seconds-Schedule.StartClose,Schedule.StartTravel-Schedule.StartClose,MotorPitch*1.42);
-  Age := Seconds-Schedule.StartTravel;
-  if (Schedule.StartTravel > Schedule.StartClose) and (Age >= 0) and (Age < 0.11) then
+  Value := Value+0.2*Motor(Seconds-Schedule.StartClose,Schedule.EndClose-Schedule.StartClose,MotorPitch*1.42);
+  Age := Seconds-Schedule.EndClose;
+  if (Schedule.EndClose > Schedule.StartClose) and (Age >= 0) and (Age < 0.11) then
     Value := Value+Pulse(Age,0.11)*(Tone(122,Age)+0.56*Tone(467,Age))*0.23;
-  Value := Value+0.21*Motor(Age,Schedule.Arrive-Schedule.StartTravel,MotorPitch);
+  Value := Value+0.21*Motor(Seconds-Schedule.StartTravel,Schedule.Arrive-Schedule.StartTravel,MotorPitch);
   Age := Seconds-Schedule.Arrive;
   if (Schedule.Direction <> 0) and (Age >= 0) and (Age < 1.15) then
   begin

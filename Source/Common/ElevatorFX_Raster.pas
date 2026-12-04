@@ -23,7 +23,7 @@ type
     procedure Rasterize(const A,B,C: TVec3; Color: Cardinal);
   public
     // 描画バッファは各インスタンスが所有する。寸法が無効なら False を返す。
-    function BeginFrame(Width, Height: Integer; const Pose: TFramePose; Hall: Boolean): Boolean;
+    function BeginFrame(Width, Height: Integer; const Pose: TFramePose; Hall: Boolean; Focal: Double = 0): Boolean;
     function DepthOf(X,Y,Z: Single): Single;
     procedure Draw(const Vertices: TFaceVertices);
     // 呼び出し後のバッファは次の BeginFrame まで有効。
@@ -43,7 +43,7 @@ type
     X, Y, InvZ: Double;
   end;
 
-function TPovRaster.BeginFrame(Width, Height: Integer; const Pose: TFramePose; Hall: Boolean): Boolean;
+function TPovRaster.BeginFrame(Width, Height: Integer; const Pose: TFramePose; Hall: Boolean; Focal: Double): Boolean;
 var
   SY,CY,SP,CP: Double;
   I: Integer;
@@ -55,7 +55,8 @@ begin
   FHeight := Height;
   FCenterX := Width*0.5;
   FCenterY := Height*0.5;
-  FFocal := Min(Height*0.77,Width*1.06);
+  FFocal := Focal;
+  if FFocal <= 0 then FFocal := Min(Height*0.77,Width*1.06);
   SinCos(Pose.Yaw,SY,CY);
   SinCos(Pose.Pitch,SP,CP);
   FRight := Vec(CY,0,-SY);

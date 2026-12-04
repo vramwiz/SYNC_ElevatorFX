@@ -23,13 +23,10 @@ const
   ModeOptions: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'一人称視点'; Value:Ord(pfFirstPerson)), (Name:'正面立ち絵'; Value:Ord(pfFrontSprite)),
     (Name:'背面立ち絵'; Value:Ord(pfBackSprite)), (Name:nil; Value:0));
-  ViewOptions: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
-    (Name:'自動切替'; Value:Ord(vsAuto)), (Name:'かご内からホール'; Value:Ord(vsCabToHall)),
-    (Name:'ホールからかご内'; Value:Ord(vsHallToCab)), (Name:nil; Value:0));
   ColorNames: array[TColorRole] of PWideChar = ('扉・金属部', 'かご内壁', 'かご床', '表示・アクセント');
 
 var
-  ModeItem, ViewItem, EraItem, KindItem, DoorItem, IndicatorItem: TFILTER_ITEM_SELECT;
+  ModeItem, EraItem, KindItem, DoorItem, IndicatorItem: TFILTER_ITEM_SELECT;
   EraOptions: array[0..Ord(High(TElevatorEra))+1] of TFILTER_ITEM_SELECT_ITEM;
   KindOptions: array[0..Ord(High(TElevatorKind))+1] of TFILTER_ITEM_SELECT_ITEM;
   DoorOptions: array[0..Ord(High(TDoorStyle))+2] of TFILTER_ITEM_SELECT_ITEM;
@@ -40,7 +37,6 @@ var
   Timing: array[TTiming] of TFILTER_ITEM_TRACK;
   FromFloor, ToFloor, EyeHeight, Bob, GazeX, GazeY, GazePeriod, Volume: TFILTER_ITEM_TRACK;
   TimingGroup, PovGroup, ModelGroup, SoundGroup: TFILTER_ITEM_GROUP;
-  HideView: TFILTER_ITEM_HIDE_RULE;
   HidePov: TFILTER_ITEM_HIDE_RULE;
 
 procedure Options(const Names: array of PWideChar; var Items: array of TFILTER_ITEM_SELECT_ITEM;
@@ -74,8 +70,6 @@ begin
   Options(DOOR_NAMES,DoorOptions,True);
   Options(INDICATOR_NAMES,IndicatorOptions,True);
   AddSelect(ModeItem,ModeName,Ord(pfFirstPerson),@ModeOptions[0]);
-  AddSelect(ViewItem,'立ち絵の視点',Ord(vsAuto),@ViewOptions[0]);
-  AddHideRule(HideView,ViewItem.Name,ModeName,0,Ord(pfFirstPerson));
   AddTrack(FromFloor,'乗車階',1,-99,99,1);
   AddTrack(ToFloor,'目的階',6,-99,99,1);
 
@@ -124,7 +118,6 @@ var
 
 begin
   Result.Performance := TPerformance(EnsureRange(ModeItem.Value,0,Ord(High(TPerformance))));
-  Result.View := TViewSelection(EnsureRange(ViewItem.Value,0,Ord(High(TViewSelection))));
   Era := TElevatorEra(EnsureRange(EraItem.Value,0,Ord(High(TElevatorEra))));
   Kind := TElevatorKind(EnsureRange(KindItem.Value,0,Ord(High(TElevatorKind))));
   Result.Appearance := PresetAppearance(Era,Kind);

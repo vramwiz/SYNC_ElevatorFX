@@ -8,7 +8,6 @@ interface
 
 type
   TPerformance = (pfFirstPerson, pfFrontSprite, pfBackSprite);
-  TViewSelection = (vsAuto, vsCabToHall, vsHallToCab);
   TElevatorEra = (eeMeiji, eeEarlyShowa, eeMidShowa, eeLateShowa, eeHeisei, eeReiwa, eeFuture);
   TElevatorKind = (ekStandard, ekGlass, ekFreight, ekConstruction, ekMine);
   TDoorStyle = (dsCenter, dsSingle, dsMulti, dsLattice, dsGlass, dsFreight);
@@ -35,7 +34,6 @@ type
 
   TFxSettings = record
     Performance: TPerformance;
-    View: TViewSelection;
     Appearance: TAppearance;
     FromFloor, ToFloor: Integer;
     Timing: array[TTiming] of Double;

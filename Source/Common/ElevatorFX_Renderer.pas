@@ -152,8 +152,8 @@ var
   Vertices: TFaceVertices;
   CameraDepth, HasOutput: Boolean;
   I,J,Used: Integer;
-  OffsetY, OldX, OldNX: Single;
-  TurnSin, TurnCos: Double;
+  OffsetY, OriginalX, OriginalNX: Single;
+  RotSin, RotCos: Double;
 begin
   if not Assigned(Video^.DrawPoly) then Exit;
   Video^.SetImageData(@WhitePixel,1,1);
@@ -170,8 +170,7 @@ begin
   Axis := Vec(0,0,1);
   if HasOutput then Axis := DepthAxis(Output);
 
-  // 原点は常にかごの中央。カメラを反転するときは Y 軸周りに180度回す。
-  SinCos(Pose.Yaw,TurnSin,TurnCos);
+  SinCos(Pose.Yaw,RotSin,RotCos);
   Used := 0;
   FCount := 0;
   for Part := Low(TScenePart) to High(TScenePart) do
@@ -187,13 +186,13 @@ begin
       for J := 0 to 2 do
         with Vertices[J] do
         begin
-          OldX := X;
-          X := TurnCos*X+TurnSin*Z;
-          Z := TurnCos*Z-TurnSin*OldX+Pose.SceneShift;
+          OriginalX := X;
+          X := RotCos*X+RotSin*Z;
+          Z := (RotCos*Z-RotSin*OriginalX)*Pose.ProjectionDepth+Pose.SceneShift;
           Y := Y+OffsetY;
-          OldNX := NX;
-          NX := TurnCos*NX+TurnSin*NZ;
-          NZ := TurnCos*NZ-TurnSin*OldNX;
+          OriginalNX := NX;
+          NX := RotCos*NX+RotSin*NZ;
+          NZ := RotCos*NZ-RotSin*OriginalNX;
         end;
       if CameraDepth and (Vertices[0].A >= 1) then
       begin

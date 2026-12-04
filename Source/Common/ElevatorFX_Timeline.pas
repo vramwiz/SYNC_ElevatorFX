@@ -11,15 +11,15 @@ uses ElevatorFX_Settings, Motion_Gaze;
 type
   TSchedule = record
     FromIndex, ToIndex, Direction: Integer;
-    StartOpen, StartBoard, StartTurn, StartClose, StartTravel,
+    StartOpen, StartBoard, EndBoard, StartTurn, EndTurn, StartClose, EndClose, StartTravel,
       Arrive, ArrivalOpen, StartExit, Finish: Double;
   end;
 
   TFramePose = record
     FloorIndex, Direction: Integer;
-    FloorPosition, DoorOpen: Double;
-    HideNearDoor: Boolean;
-    CameraX, CameraY, CameraZ, Yaw, Pitch, SceneShift: Double;
+    FloorPosition, DoorOpen, CabinOffsetY: Double;
+    CameraX, CameraY, CameraZ, Yaw, Pitch, SceneShift, ProjectionDepth: Double;
+    FrontCabinOnly: Boolean;
   end;
 
 const
@@ -29,6 +29,11 @@ const
   DoorZ = -465;
   BoardZ = -1460;
   ExitZ = -1540;
+  HallRetreat = 1320;
+  BackHallEntryDistance = 1040;
+  BackHallExitDistance = 1280;
+  SpriteCameraDistance = 1024;
+  SpriteCabinEyeDistance = 396;
 
 function Ease(Value: Double): Double;
 // FloorIndex は0階を除いた連続階。0は地上1階。
@@ -67,9 +72,12 @@ begin
   Result.Direction := Sign(Result.ToIndex-Result.FromIndex);
   Result.StartOpen := Settings.Timing[tmWait];
   Result.StartBoard := Result.StartOpen+Settings.Timing[tmOpen];
-  Result.StartTurn := Result.StartBoard+Settings.Timing[tmBoard];
-  Result.StartClose := Result.StartTurn+Settings.Timing[tmTurn];
-  Result.StartTravel := Result.StartClose+Settings.Timing[tmClose];
+  Result.EndBoard := Result.StartBoard+Settings.Timing[tmBoard];
+  Result.StartTurn := Result.EndBoard;
+  Result.EndTurn := Result.StartTurn+Settings.Timing[tmTurn];
+  Result.StartClose := Result.EndTurn;
+  Result.EndClose := Result.StartClose+Settings.Timing[tmClose];
+  Result.StartTravel := Result.EndClose;
   Result.Arrive := Result.StartTravel;
   if Result.Direction <> 0 then
     Result.Arrive := Result.Arrive+Settings.Timing[tmTravel];
@@ -113,14 +121,34 @@ begin
   Pose.CameraX := Weight*Sin(Phase*0.5)*5;
 end;
 
+function CabinTravelCue(const Schedule: TSchedule; Clock: Double): Double;
+
+  function Pulse(T: Double): Double;
+  begin
+    if (T <= 0) or (T >= 1) then Exit(0);
+    Result := Sqr(4*T*(1-T));
+  end;
+
+var
+  Duration: Double;
+begin
+  Duration := Min(0.46,(Schedule.Arrive-Schedule.StartTravel)*0.5);
+  if Duration <= 0 then Exit(0);
+  // 発進と制動の区間にだけかごがわずかに動く。走行中は揺れを繰り返さない。
+  Result := -Schedule.Direction*(12*Pulse((Clock-Schedule.StartTravel)/Duration)-
+    8*Pulse((Schedule.Arrive-Clock)/Duration));
+end;
+
+
 function EvaluatePose(const Settings: TFxSettings; const Schedule: TSchedule;
   Clock: Double): TFramePose;
 var
   Steps: Integer;
-  Travelled, Distance, ExitProgress, TurnProgress, AimWeight: Double;
+  Travelled, Distance, BoardProgress, ExitProgress, TurnProgress, AimWeight: Double;
   Gaze: TGazeOffset;
 begin
   Result := Default(TFramePose);
+  Result.ProjectionDepth := 1;
   Result.FloorIndex := Schedule.FromIndex;
   Result.FloorPosition := Schedule.FromIndex;
   if Clock >= Schedule.Arrive then
@@ -140,38 +168,47 @@ begin
   if Clock < Schedule.StartClose then
     Result.DoorOpen := Progress(Clock,Schedule.StartOpen,Schedule.StartBoard)
   else if Clock < Schedule.ArrivalOpen then
-    Result.DoorOpen := 1-Progress(Clock,Schedule.StartClose,Schedule.StartTravel)
+    Result.DoorOpen := 1-Progress(Clock,Schedule.StartClose,Schedule.EndClose)
   else
     Result.DoorOpen := Progress(Clock,Schedule.ArrivalOpen,Schedule.StartExit);
 
+  TurnProgress := Progress(Clock,Schedule.StartTurn,Schedule.EndTurn);
   if Settings.Performance <> pfFirstPerson then
   begin
-    ExitProgress := Progress(Clock,Schedule.StartExit,Schedule.Finish);
-    TurnProgress := Progress(Clock,Schedule.StartTurn,Schedule.StartClose);
-    // かご中央を中心に、前後の構図をなめらかにつなぐ。
-    case Settings.View of
-      vsCabToHall: Result.Yaw := Pi;
-      vsHallToCab: Result.Yaw := 0;
-      vsAuto:
-        if Settings.Performance = pfFrontSprite then Result.Yaw := Pi*(1-TurnProgress)
-        else Result.Yaw := Pi*TurnProgress;
+    if Settings.Performance = pfFrontSprite then
+    begin
+      Result.Yaw := Pi*(1-TurnProgress);
+      // 乗車中の位置と画角は固定。降車では同じ向きのままホール側へ引く。
+      ExitProgress := Progress(Clock,Schedule.StartExit,Schedule.Finish);
+      Result.FrontCabinOnly := (Clock >= Schedule.EndTurn) and (Clock < Schedule.StartExit);
+      Result.SceneShift := HallRetreat*ExitProgress;
+      Result.ProjectionDepth := 1+(SpriteCameraDistance/SpriteCabinEyeDistance-1)*(1-ExitProgress);
+    end
+    else
+    begin
+      BoardProgress := WalkProgress(Clock,Schedule.StartBoard,Schedule.EndBoard);
+      ExitProgress := WalkProgress(Clock,Schedule.StartExit,Schedule.Finish);
+      Result.Yaw := Pi*TurnProgress;
+      Result.ProjectionDepth := SpriteCameraDistance/SpriteCabinEyeDistance;
+      // 画角を保ち、開扉後の進入と降車には奥行き方向の移動だけを使う。
+      // 乗車後はかご中央の Z=0 を基準に、かごの内側で向きを変える。
+      Result.SceneShift := Result.ProjectionDepth*
+        ((BackHallEntryDistance-SpriteCabinEyeDistance)*(1-BoardProgress)-
+         (BackHallExitDistance+SpriteCabinEyeDistance)*ExitProgress);
     end;
-    Result.HideNearDoor := (Settings.Performance = pfFrontSprite) and (Result.Yaw = 0) and
-      (Clock >= Schedule.StartClose);
-    if Settings.Performance = pfFrontSprite then Result.SceneShift := -ExitZ*ExitProgress
-    else Result.SceneShift := ExitZ*ExitProgress;
+    if Result.Direction <> 0 then Result.CabinOffsetY := CabinTravelCue(Schedule,Clock);
     Exit;
   end;
+
 
   Result.CameraY := CabinFloor-Settings.EyeHeight*UnitsPerMeter;
   Result.CameraZ := BoardZ;
   if Clock >= Schedule.StartBoard then
   begin
-    Distance := -BoardZ*WalkProgress(Clock,Schedule.StartBoard,Schedule.StartTurn);
+    Distance := -BoardZ*WalkProgress(Clock,Schedule.StartBoard,Schedule.EndBoard);
     Result.CameraZ := BoardZ+Distance;
     WalkOffset(Result,Distance,-BoardZ,Settings.WalkingBob);
   end;
-  TurnProgress := Progress(Clock,Schedule.StartTurn,Schedule.StartClose);
   Result.Yaw := Pi*TurnProgress;
   if Clock >= Schedule.StartExit then
   begin
@@ -179,12 +216,13 @@ begin
     Result.CameraZ := ExitZ*ExitProgress;
     WalkOffset(Result,-Result.CameraZ,-ExitZ,Settings.WalkingBob);
   end;
-  if Clock >= Schedule.Arrive then Exit;
-  // 移動中は階数表示を見上げ、到着の直前に視線を正面へ戻す。
-  AimWeight := 1-Progress(Clock,Max(Schedule.StartTurn,Schedule.Arrive-0.45),Schedule.Arrive);
+  if (Clock < Schedule.EndClose) or (Clock >= Schedule.Arrive) then Exit;
+  // 閉扉までは水平を保つ。閉扉後に表示へ視線を上げ、到着前に正面へ戻す。
+  AimWeight := Progress(Clock,Schedule.EndClose,Schedule.EndClose+0.32)*
+    (1-Progress(Clock,Max(Schedule.EndClose,Schedule.Arrive-0.45),Schedule.Arrive));
   Gaze := EvaluateGaze(Clock,Settings.GazePeriod,Settings.GazeX,Settings.GazeY);
   Result.Yaw := Result.Yaw+DegToRad(Gaze.Yaw*AimWeight);
-  Result.Pitch := DegToRad((12*TurnProgress+Gaze.Pitch)*AimWeight);
+  Result.Pitch := DegToRad((12+Gaze.Pitch)*AimWeight);
 end;
 
 end.

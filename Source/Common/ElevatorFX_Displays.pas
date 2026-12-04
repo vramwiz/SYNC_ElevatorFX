@@ -9,7 +9,7 @@ interface
 uses ElevatorFX_Settings, ElevatorFX_Timeline, ElevatorFX_Mesh;
 
 procedure FloorDisplay(var Mesh: TMeshBuilder; const A: TAppearance;
-  const Schedule: TSchedule; const Pose: TFramePose; X,Y,Z: Single; TowardHall: Boolean; Inset: Boolean = False);
+  const Schedule: TSchedule; const Pose: TFramePose; X,Y,Z: Single; TowardHall: Boolean; FaceScale: Single = 1);
 
 implementation
 
@@ -33,7 +33,7 @@ const
     (0.18,0.50,0.82,0.50));
 
 procedure FloorDisplay(var Mesh: TMeshBuilder; const A: TAppearance;
-  const Schedule: TSchedule; const Pose: TFramePose; X,Y,Z: Single; TowardHall, Inset: Boolean);
+  const Schedule: TSchedule; const Pose: TFramePose; X,Y,Z: Single; TowardHall: Boolean; FaceScale: Single);
 var
   SignX, FaceZ, TextZ, Angle, Fraction, DX, DY: Single;
   Color, Housing: Cardinal;
@@ -42,18 +42,18 @@ var
 
   function WorldX(LocalX: Single): Single;
   begin
-    Result := X+SignX*LocalX;
+    Result := X+SignX*LocalX*FaceScale;
   end;
 
   procedure Rect(X0,X1,Y0,Y1,AtZ: Single; RGB: Cardinal);
   begin
-    ZFace(Mesh,RGB, X+Min(SignX*X0,SignX*X1),X+Max(SignX*X0,SignX*X1),
-      Y+Y0,Y+Y1,AtZ,TowardHall,1,True);
+    ZFace(Mesh,RGB, X+Min(SignX*X0,SignX*X1)*FaceScale,X+Max(SignX*X0,SignX*X1)*FaceScale,
+      Y+Y0*FaceScale,Y+Y1*FaceScale,AtZ,TowardHall,1,True);
   end;
 
   procedure Line(X0,Y0,X1,Y1,Width: Single; RGB: Cardinal);
   begin
-    Stroke(Mesh,RGB,WorldX(X0),Y+Y0,WorldX(X1),Y+Y1,TextZ,Width,TowardHall,True);
+    Stroke(Mesh,RGB,WorldX(X0),Y+Y0*FaceScale,WorldX(X1),Y+Y1*FaceScale,TextZ,Width*FaceScale,TowardHall,True);
   end;
 
   procedure Text(const S: string; CenterX, CenterY, Height: Single; Style: TIndicatorStyle);
@@ -127,8 +127,8 @@ begin
   Housing := $16252F;
   if A.Indicator = isNeedle then Housing := $433122;
   // 表示板の向きで横軸も反転させ、内側、外側の両方から文字を読めるようにする。
-  if Inset then Rect(-110,110,-39,39,Z,Shade(A.Colors[crDoor],0.75))
-  else Box(Mesh,Shade(A.Colors[crDoor],0.75),X-110,X+110,Y-39,Y+39,Z-1,Z+1);
+  Box(Mesh,Shade(A.Colors[crDoor],0.75),X-110*FaceScale,X+110*FaceScale,
+    Y-39*FaceScale,Y+39*FaceScale,Z-1,Z+1);
   Rect(-104,104,-33,33,FaceZ,Housing);
   LabelText := FloorLabel(Pose.FloorIndex);
   case A.Indicator of

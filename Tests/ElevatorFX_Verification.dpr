@@ -12,7 +12,9 @@ uses
   AviUtl2FilterTypes in '..\Source\Lib\AviUtl2FilterTypes.pas',
   ElevatorFX_Settings in '..\Source\Common\ElevatorFX_Settings.pas',
   ElevatorFX_Timeline in '..\Source\Common\ElevatorFX_Timeline.pas',
-  Motion_Gaze in '..\Source\Common\Motion_Gaze.pas';
+  Motion_Gaze in '..\Source\Common\Motion_Gaze.pas',
+  ElevatorFX_Mesh in '..\Source\Common\ElevatorFX_Mesh.pas',
+  ElevatorFX_Raster in '..\Source\Common\ElevatorFX_Raster.pas';
 
 type
   TRequired = function: Cardinal; cdecl;
@@ -186,48 +188,28 @@ begin
   end;
 end;
 
-function HasDoor(HallToCab: Boolean): Boolean;
+function HasDoor(const Pose: TFramePose): Boolean;
 var
   Vertex: PVertex;
+  DoorDepth: Double;
   I: Integer;
-  Z0,Z1: Single;
 begin
-  Z0 := -466;
-  Z1 := -463;
-  if not HallToCab then
-  begin
-    Z0 := 463;
-    Z1 := 466;
-  end;
+  DoorDepth := DoorZ*Cos(Pose.Yaw)*Pose.ProjectionDepth+Pose.SceneShift;
   Vertex := Data.Memory;
   for I := 0 to Data.Size div SizeOf(TVertexColorNorm)-1 do
   begin
-    if (Abs(Vertex^.X) < 2) and (Abs(Vertex^.NZ) > 0.99) and InRange(Vertex^.Z,Z0,Z1) then Exit(True);
+    if (Abs(Vertex^.X) < 4) and (Abs(Vertex^.NZ) > 0.99) and
+      (Abs(Vertex^.Z-DoorDepth) < 1.2*Pose.ProjectionDepth) then Exit(True);
     Inc(Vertex);
   end;
   Result := False;
 end;
 
-function MinimumZ: Single;
-var
-  I: Integer;
-  V: PVertex;
-begin
-  V := Data.Memory;
-  Result := V^.Z;
-  for I := 0 to Data.Size div SizeOf(TVertexColorNorm)-1 do
-  begin
-    Check(not IsNan(V^.Z) and not IsInfinite(V^.Z),'Finite model vertices');
-    Result := Min(Result,V^.Z);
-    Inc(V);
-  end;
-end;
 
 function DefaultTiming: TSchedule;
 var
   S: TFxSettings;
-  Mode: TPerformance;
-  TurnAt, Quarter, Half: Double;
+  Pose: TFramePose;
   Stage: TTiming;
 begin
   S := Default(TFxSettings);
@@ -242,24 +224,21 @@ begin
   Check(SameValue(EvaluatePose(S,Result,Result.StartTurn).CameraZ,0.0,1E-7),'Boarding reaches cabin center');
   Check(SameValue(EvaluatePose(S,Result,Result.StartClose).Yaw,Pi,1E-7),'Turn finishes before closing');
   Check(SameValue(EvaluatePose(S,Result,Result.StartTravel).DoorOpen,0.0,1E-7),'Closed before moving');
+  S.GazeX := 30;
+  S.GazeY := 20;
+  S.GazePeriod := 1;
+  Pose := EvaluatePose(S,Result,Result.StartClose+0.1);
+  Check(SameValue(Pose.Yaw,Pi,1E-7) and (Pose.Pitch = 0),
+    'POV keeps a level heading while the doors close');
+  Pose := EvaluatePose(S,Result,Result.EndClose+0.4);
+  Check(Pose.Pitch > 0,'POV looks up after the doors close');
+  S.GazeX := 0;
+  S.GazeY := 0;
   Check(SameValue(EvaluatePose(S,Result,Result.Finish+50).DoorOpen,1.0,1E-7),'Door stays open');
   Check(SameValue(EvaluatePose(S,Result,Result.Arrive).Yaw,Pi,1E-7) and
     (EvaluatePose(S,Result,Result.Arrive).Pitch = 0),'Arrival looks straight ahead');
   Check(SameValue(EvaluatePose(S,Result,Result.StartExit+0.5).Yaw,Pi,1E-7) and
     (EvaluatePose(S,Result,Result.StartExit+0.5).Pitch = 0),'Exit looks straight ahead');
-  for Mode := pfFrontSprite to pfBackSprite do
-  begin
-    S.Performance := Mode;
-    Quarter := EvaluatePose(S,Result,Result.StartTurn+0.25*S.Timing[tmTurn]).Yaw;
-    Half := EvaluatePose(S,Result,Result.StartTurn+0.5*S.Timing[tmTurn]).Yaw;
-    TurnAt := EvaluatePose(S,Result,Result.StartClose).Yaw;
-    Check((Quarter > 0) and (Quarter < Pi) and SameValue(Half,Pi*0.5,1E-7),
-      'Sprite view follows the intermediate angles of a 180-degree turn');
-    if Mode = pfFrontSprite then
-      Check((Quarter > Half) and (TurnAt = 0),'Front sprite turns toward the cabin')
-    else
-      Check((Quarter < Half) and SameValue(TurnAt,Pi,1E-7),'Back sprite turns toward the hall');
-  end;
   S.ToFloor := S.FromFloor;
   Check(MakeSchedule(S).Arrive = Result.StartTravel,'Same floor skips moving');
 end;
@@ -281,13 +260,13 @@ begin
   SaveFrame('04-boarding');
   Render(S.StartTurn+0.35);
   SaveFrame('05-turn');
-  Ride := Render(S.StartTravel+0.01);
+  Ride := Render(S.StartTravel+0.45);
   SaveFrame('06-riding');
   SignPixels := 0;
   for I := 0 to Width*Height-1 do
     if (Pixels[I*4] < 150) and (Pixels[I*4+1] > 190) and (Pixels[I*4+2] > 230) then Inc(SignPixels);
   Check(SignPixels > 12,'The cabin floor indicator is inside the POV framing');
-  Check(Ride <> Render(S.Arrive),'Floor indicator updates');
+  Check(Ride <> Render(S.Arrive),'Arrival changes floor and framing');
   Render(S.ArrivalOpen+0.40);
   SaveFrame('07-arrival');
   Render(S.StartExit+0.6);
@@ -337,50 +316,220 @@ begin
   Scene.Height := 360;
 end;
 
-procedure CheckSprites(const S: TSchedule);
+procedure CaptureSpriteView(Raster: TPovRaster; const Name: string);
 var
-  Before,After: Single;
-  Hash: Cardinal;
+  Camera: TFramePose;
+  Source: PVertex;
+  Vertices: TFaceVertices;
+  A,B,C,Normal: TVec3;
+  I, Opaque: Integer;
 begin
+  // ホスト標準カメラの透視で、AUF2 が送出した実際の頂点を画像化する。
+  Camera := Default(TFramePose);
+  Camera.CameraZ := -SpriteCameraDistance;
+  Check(Raster.BeginFrame(Scene.Width,Scene.Height,Camera,False,
+    SpriteCameraDistance*Scene.Width/1920),'Sprite test perspective');
+  Source := Data.Memory;
+  for I := 1 to Data.Size div SizeOf(Vertices) do
+  begin
+    Move(Source^,Vertices,SizeOf(Vertices));
+    A := Vec(Vertices[0].X,Vertices[0].Y,Vertices[0].Z);
+    B := Vec(Vertices[1].X,Vertices[1].Y,Vertices[1].Z);
+    C := Vec(Vertices[2].X,Vertices[2].Y,Vertices[2].Z);
+    Normal := Cross(Subtract(C,A),Subtract(B,A));
+    Vertices[0].NX := Normal.X;
+    Vertices[0].NY := Normal.Y;
+    Vertices[0].NZ := Normal.Z;
+    Raster.Draw(Vertices);
+    Inc(Source,3);
+  end;
+  Width := Scene.Width;
+  Height := Scene.Height;
+  SetLength(Pixels,Width*Height*SizeOf(TPIXEL_RGBA));
+  Move(Raster.Finish^,Pixels[0],Length(Pixels));
+  Opaque := 0;
+  for I := 0 to Width*Height-1 do
+    if Pixels[I*4+3] = 255 then Inc(Opaque);
+  Check(Opaque >= Width*Height*0.995,'Sprite scene has complete coverage in '+Name);
+  SaveFrame(Name);
+end;
+
+procedure CheckBackSprite;
+var
+  Settings: TFxSettings;
+  S: TSchedule;
+  Pose: TFramePose;
+  Stage: TTiming;
+  Hash: Cardinal;
+  Raster: TPovRaster;
+
+  procedure At(Clock: Double);
+  begin
+    Pose := EvaluatePose(Settings,S,Clock);
+    Render(Clock);
+  end;
+
+  function EyeDistance: Double;
+  begin
+    Result := (SpriteCameraDistance+Pose.SceneShift)/Pose.ProjectionDepth;
+  end;
+
+  procedure Capture(const Name: string; Clock: Double);
+  begin
+    At(Clock);
+    CaptureSpriteView(Raster,Name);
+  end;
+
+begin
+  Settings := Default(TFxSettings);
+  Settings.Performance := pfBackSprite;
+  Settings.FromFloor := 1;
+  Settings.ToFloor := 6;
+  for Stage := Low(TTiming) to High(TTiming) do Settings.Timing[Stage] := TRACK_TIMING[Stage].Initial;
+  S := MakeSchedule(Settings);
   Sprite := True;
-  SetSelect('演出モード',Ord(pfFrontSprite));
-  Render(0);
-  Check(HasDoor(False) and not HasDoor(True),'Front sprite: door starts at +Z');
-  Render(S.StartBoard);
-  Check(not HasDoor(True) and not HasDoor(False),'Front sprite: boarding aperture');
-  Hash := Render(S.StartTurn+0.1);
-  Check(Render(S.StartTurn+0.3) <> Hash,'Sprite geometry rotates in the middle of the turn');
+  SetSelect('演出モード',Ord(pfBackSprite));
+  At(0);
+  Check((Pose.Yaw = 0) and HasDoor(Pose) and SameValue(EyeDistance,BackHallEntryDistance,1E-7),
+    'Back sprite begins in the hall facing the cabin');
+  At(S.StartBoard);
+  Check((Pose.DoorOpen = 1) and SameValue(EyeDistance,BackHallEntryDistance,1E-7),
+    'Back sprite waits until the doors are open');
+  At(S.StartBoard+(S.EndBoard-S.StartBoard)*0.5);
+  Check((Pose.Yaw = 0) and (EyeDistance < BackHallEntryDistance) and (EyeDistance > SpriteCabinEyeDistance),
+    'Back sprite advances into the cabin with a fixed heading');
+  At(S.StartTurn);
+  Check((Pose.SceneShift = 0) and (Pose.Yaw = 0) and (Pose.DoorOpen = 1) and (EyeDistance < -DoorZ),
+    'Back sprite is fully inside before turning');
+  At((S.StartTurn+S.EndTurn)*0.5);
+  Check(SameValue(Pose.Yaw,Pi*0.5,1E-7) and (Pose.SceneShift = 0) and (Pose.DoorOpen = 1),
+    'Back sprite turns through the intermediate angle inside the cabin');
+  At(S.StartClose);
+  Check(SameValue(Pose.Yaw,Pi,1E-7) and (Pose.DoorOpen = 1),
+    'Turning finishes before the doors start to close');
+  At(S.StartTravel);
+  Check((Pose.DoorOpen = 0) and HasDoor(Pose) and (Pose.CabinOffsetY = 0),
+    'The back sprite faces the closed door at departure');
+  At(S.StartTravel+0.20);
+  Check(Pose.CabinOffsetY < -3,'Cabin rises briefly at departure');
+  At((S.StartTravel+S.Arrive)*0.5);
+  Check(Pose.CabinOffsetY = 0,'No repeating cabin shake during travel');
+  At(S.Arrive-0.20);
+  Check(Pose.CabinOffsetY > 2,'Cabin settles before arriving');
+  At(S.StartExit);
+  Check((Pose.DoorOpen = 1) and SameValue(EyeDistance,SpriteCabinEyeDistance,1E-7),
+    'Back sprite waits inside until the arrival door is open');
+  At(S.StartExit+(S.Finish-S.StartExit)*0.65);
+  Check(SameValue(Pose.Yaw,Pi,1E-7) and (EyeDistance < DoorZ) and (EyeDistance > -BackHallExitDistance),
+    'Back sprite advances through the doorway without changing direction');
+  At(S.Finish);
+  Check((Pose.DoorOpen = 1) and SameValue(EyeDistance,-BackHallExitDistance,1E-7),
+    'Back sprite reaches the destination hall and leaves the door open');
   Hash := Render(S.StartTravel+0.5);
-  Check(not HasDoor(True) and not HasDoor(False),'Front sprite: near door hidden');
   SetTrack('視線変動X',30);
   SetTrack('視線変動Y',20);
   SetTrack('歩行時の上下動',3);
-  Check(Render(S.StartTravel+0.5) = Hash,'Front sprite: gaze and bob ignored');
-  Render(S.StartExit);
-  Before := MinimumZ;
-  Render(S.Finish);
-  After := MinimumZ;
-  Check(SameValue(After-Before,-ExitZ,0.01),'Front sprite: background retreats');
-  SetSelect('立ち絵の視点',Ord(vsHallToCab));
-  Render(0);
-  Check(HasDoor(True),'Front sprite: manual 180-degree view');
-  SetSelect('立ち絵の視点',Ord(vsAuto));
-
-  SetSelect('演出モード',Ord(pfBackSprite));
-  Render(0);
-  Check(HasDoor(True),'Back sprite: door starts at -Z');
-  Render(S.StartTravel+0.5);
-  Check(HasDoor(False),'Back sprite: visible door after turn');
-  Render(S.StartExit);
-  Before := MinimumZ;
-  Render(S.Finish);
-  After := MinimumZ;
-  Check(SameValue(After-Before,ExitZ,0.01),'Back sprite: background crosses camera');
+  Check(Render(S.StartTravel+0.5) = Hash,'Sprite ignores automatic gaze and walking bob');
   Check(AnchorCount >= 8,'Sprite selection anchors');
   Obj.Flag := 0;
   Render(S.StartTravel+0.5);
   Obj.Flag := 4;
+
+  Raster := TPovRaster.Create;
+  try
+    Capture('Back-01-wait',0);
+    Capture('Back-02-opening',S.StartOpen+0.4);
+    Capture('Back-03-boarding',S.StartBoard+1.1);
+    Capture('Back-04-inside',S.EndBoard);
+    Capture('Back-05-turn',S.StartTurn+0.35);
+    Capture('Back-06-closing',S.StartClose+0.45);
+    Capture('Back-07-riding',S.StartTravel+0.7);
+    Capture('Back-08-opening',S.ArrivalOpen+0.45);
+    Capture('Back-09-in-hall',S.Finish);
+  finally
+    Raster.Free;
+  end;
 end;
+
+
+procedure CheckFrontSprite;
+var
+  Settings: TFxSettings;
+  S: TSchedule;
+  Stage: TTiming;
+  Pose: TFramePose;
+  Hash: Cardinal;
+  Raster: TPovRaster;
+
+  procedure At(Clock: Double);
+  begin
+    Pose := EvaluatePose(Settings,S,Clock);
+    Render(Clock);
+  end;
+
+  procedure Capture(const Name: string; Clock: Double);
+  begin
+    At(Clock);
+    CaptureSpriteView(Raster,Name);
+  end;
+
+begin
+  Settings := Default(TFxSettings);
+  Settings.Performance := pfFrontSprite;
+  Settings.FromFloor := 1;
+  Settings.ToFloor := 6;
+  for Stage := Low(TTiming) to High(TTiming) do Settings.Timing[Stage] := TRACK_TIMING[Stage].Initial;
+  S := MakeSchedule(Settings);
+  Sprite := True;
+  SetSelect('演出モード',Ord(pfFrontSprite));
+  At(0);
+  Check(SameValue(Pose.Yaw,Pi,1E-7) and HasDoor(Pose) and
+    (SpriteCameraDistance/Pose.ProjectionDepth < -DoorZ),'Front sprite starts inside, facing the door');
+  Hash := Render(S.StartBoard+0.05);
+  Check(Render(S.EndBoard-0.05) = Hash,'Front sprite boarding view stays fixed');
+  At(S.StartTurn);
+  Check((Pose.DoorOpen = 1) and (S.StartTurn = S.EndBoard) and (S.EndTurn = S.StartClose),
+    'Front sprite turns only after boarding and before closing');
+  At((S.StartTurn+S.EndTurn)*0.5);
+  Check(SameValue(Pose.Yaw,Pi*0.5,1E-7) and (Pose.DoorOpen = 1),
+    'Front sprite passes through the intermediate angle with the doors open');
+  At(S.EndTurn);
+  Check((Pose.SceneShift = 0) and (Pose.Yaw = 0) and Pose.FrontCabinOnly and not HasDoor(Pose),
+    'Front sprite stays at the cabin origin with the doorway behind the view');
+  Hash := Render(S.StartClose+0.1);
+  Check(Render(S.StartClose+0.6) = Hash,'Closing behind the front sprite is invisible');
+  At(S.StartTravel+1);
+  Check((Pose.DoorOpen = 0) and not HasDoor(Pose),'Front sprite travels with the door closed off-screen');
+  Hash := Render(S.ArrivalOpen+0.2);
+  Check(Render(S.ArrivalOpen+0.7) = Hash,'Reopening behind the front sprite is invisible');
+  At(S.StartExit);
+  Check((Pose.SceneShift = 0) and not Pose.FrontCabinOnly,
+    'Front sprite begins leaving at the same cabin framing');
+  At(S.StartExit+0.02);
+  Check((Pose.SceneShift > 0) and (Pose.SceneShift < 4),'Front sprite has no cut at exit start');
+  At((S.StartExit+S.Finish)*0.5);
+  Check((Pose.Yaw = 0) and SameValue(Pose.SceneShift,HallRetreat*0.5,1E-7),
+    'Front sprite continuously retreats into the hall');
+  At(S.Finish);
+  Check((Pose.Yaw = 0) and (Pose.DoorOpen = 1) and (Pose.ProjectionDepth = 1) and
+    SameValue(Pose.SceneShift,HallRetreat,1E-7),'Front sprite reaches the hall without turning again');
+
+  Raster := TPovRaster.Create;
+  try
+    Capture('Front-01-closed',0);
+    Capture('Front-02-opening',S.StartOpen+0.4);
+    Capture('Front-03-boarding',S.StartBoard+1.5);
+    Capture('Front-04-turn-early',S.StartTurn+0.16);
+    Capture('Front-05-turn-half',S.StartTurn+0.35);
+    Capture('Front-06-turn-late',S.StartTurn+0.55);
+    Capture('Front-07-riding',S.StartTravel+0.7);
+    Capture('Front-08-exiting',S.StartExit+1.35);
+    Capture('Front-09-in-hall',S.Finish);
+  finally
+    Raster.Free;
+  end;
+end;
+
 
 procedure CheckAudio(const S: TSchedule);
   procedure At(T: Double; Expected: Boolean);
@@ -446,9 +595,12 @@ begin
       Check(PFILTER_ITEM_CHECK(Item('ホール背景を描画','check'))^.Value = 1,'Default hall');
       Schedule := DefaultTiming;
       CheckPov(Schedule);
-      CheckSprites(Schedule);
+      CheckFrontSprite;
+      CheckBackSprite;
       Check(CameraCalls = 0,'Older host never reads the newer camera API');
+      SetSelect('演出モード',Ord(pfFirstPerson));
       CheckAudio(Schedule);
+      SetSelect('演出モード',Ord(pfBackSprite));
     finally
       Table^.Func_Destroy(1,Video.UserData);
     end;
