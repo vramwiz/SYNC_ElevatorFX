@@ -116,7 +116,7 @@ begin
   if not TableRegistered then
   begin
     SetupPluginTable(FILTER_FLAG_VIDEO or FILTER_FLAG_AUDIO or FILTER_FLAG_INPUT or FILTER_FLAG_USERDATA,
-      'エレベーター演出','SYNC','エレベーター演出 / SYNC_ElevatorFX v0.1.0',ProcVideo,ProcAudio);
+      'エレベーター演出','SYNC','エレベーター演出 / SYNC_ElevatorFX v1.0.0',ProcVideo,ProcAudio);
     RegisterFxParameters;
     GetPluginTable^.Func_Create := SessionCreate;
     GetPluginTable^.Func_Destroy := SessionDestroy;

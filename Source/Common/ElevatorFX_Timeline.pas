@@ -17,6 +17,7 @@ type
 
   TFramePose = record
     FloorIndex, Direction: Integer;
+    Landing: TLandingStage;
     FloorPosition, DoorOpen, CabinOffsetY: Double;
     CameraX, CameraY, CameraZ, Yaw, Pitch, SceneShift, ProjectionDepth: Double;
     FrontCabinOnly: Boolean;
@@ -153,6 +154,7 @@ begin
   Result.FloorPosition := Schedule.FromIndex;
   if Clock >= Schedule.Arrive then
   begin
+    Result.Landing := lsArrival;
     Result.FloorIndex := Schedule.ToIndex;
     Result.FloorPosition := Schedule.ToIndex;
   end

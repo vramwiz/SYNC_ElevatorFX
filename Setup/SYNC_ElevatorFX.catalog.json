@@ -61,12 +61,12 @@
                       },
         "version":  [
                         {
-                            "version":  "v0.1.0",
+                            "version":  "v1.0.0",
                             "release_date":  "2026-12-04",
                             "file":  [
                                          {
                                              "path":  "{pluginsDir}/SYNC_ElevatorFX/SYNC_ElevatorFX.auf2",
-                                             "XXH3_128":  "fc52d0f05e6f844fd7bc6ef181bd5710"
+                                             "XXH3_128":  "8150e48d85faa1d2d337c0e7b7dad763"
                                          }
                                      ]
                         }

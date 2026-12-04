@@ -231,7 +231,7 @@ begin
   Result := 0;
   Schedule := MakeSchedule(Settings);
   Pose := EvaluatePose(Settings,Schedule,Clock);
-  FModel.Update(Settings.Appearance,Schedule,Pose);
+  FModel.Update(Settings.Appearance,Schedule,Pose,Settings.HallVariants[Pose.Landing]);
   if Settings.Performance <> pfFirstPerson then
   begin
     DrawSprite(Video,Settings,Pose,HasCameraAPI);

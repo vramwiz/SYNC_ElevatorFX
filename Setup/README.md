@@ -24,6 +24,6 @@ SYNC_ElevatorFX/
   COMPONENT_NOTICES.md
 ~~~
 
-カタログの初回項目は本体の表示バージョン v0.1.0 に合わせています。公開時は release_date を実際の公開日に合わせ、ZIP とカタログを同じバージョンの GitHub Release に添付します。
+公開時はカタログ末尾のバージョンを本体の表示バージョンに、release_date を実際の公開日に合わせます。ZIP とカタログは同じバージョンの GitHub Release に添付します。
 
 カタログによる導入と削除の単位は、製品専用の SYNC_ElevatorFX フォルダーです。

@@ -17,6 +17,7 @@ type
   private
     FParts: array[TScenePart] of TMeshBuilder;
     FAppearance: TAppearance;
+    FHallVariant: THallVariant;
     FValid: Boolean;
     FOpen: Double;
     FFloor, FDirection, FFrom, FTo: Integer;
@@ -24,13 +25,14 @@ type
     procedure BuildCabin(const A: TAppearance);
     procedure BuildCabinTrim(const A: TAppearance; CabinSide: Single);
     procedure BuildEntrance(const A: TAppearance);
-    procedure BuildHall(const A: TAppearance);
-    procedure BuildSpriteSurround(const A: TAppearance; Tiles, Wall, Trim: Cardinal);
+    procedure BuildShaft;
     procedure BuildVista;
     procedure BuildVistaFloors;
     procedure BuildDoors(const A: TAppearance; Opening: Single);
   public
-    procedure Update(const A: TAppearance; const Schedule: TSchedule; const Pose: TFramePose);
+    // かご・表示・乗り場を現在のフレームに揃え、変更のある部分だけ更新する。
+    procedure Update(const A: TAppearance; const Schedule: TSchedule; const Pose: TFramePose;
+      HallVariant: THallVariant);
     // 頂点はモデルが所有する。このメッシュの作り直しまで借用できる。
     function Part(Kind: TScenePart): TMeshBuilder;
   end;
@@ -40,7 +42,7 @@ function PartY(Kind: TScenePart; const Pose: TFramePose): Single;
 
 implementation
 
-uses System.Math, ElevatorFX_Geometry, ElevatorFX_Displays;
+uses System.Math, ElevatorFX_Geometry, ElevatorFX_Displays, ElevatorFX_Hall;
 
 type
   TCabinWidths = record
@@ -53,7 +55,6 @@ const
   CabinBack = -DoorZ;
   DoorTop = -461;
   HallSide = 1210;
-  HallCeiling = -770;
   VistaFloorPitch = 1200;
   CabinWidths: array[TElevatorKind] of TCabinWidths = (
     (CabinHalf:StandardCabinSide; DoorHalf:StandardDoorHalf),
@@ -265,16 +266,13 @@ end;
 
 procedure TElevatorModel.BuildEntrance(const A: TAppearance);
 var
-  Edge, Facade: Cardinal;
+  Edge: Cardinal;
   CabinSide, DoorHalf: Integer;
 begin
   FParts[spEntrance].Clear;
-  FParts[spFacade].Clear;
   CabinSide := CabinWidths[A.Kind].CabinHalf;
   DoorHalf := CabinWidths[A.Kind].DoorHalf;
   Edge := Shade(A.Colors[crDoor],0.83);
-  Facade := Shade(A.Colors[crWall],1.35);
-  if A.Era = eeReiwa then Facade := Shade(A.Colors[crWall],0.96);
   Box(FParts[spEntrance],Edge,-DoorHalf-52,-DoorHalf,CabinCeiling,CabinFloor,DoorZ-38,DoorZ+14);
   Box(FParts[spEntrance],Edge,DoorHalf,DoorHalf+52,CabinCeiling,CabinFloor,DoorZ-38,DoorZ+14);
   Box(FParts[spEntrance],Edge,-DoorHalf,DoorHalf,CabinCeiling,DoorTop,DoorZ-38,DoorZ+14);
@@ -283,140 +281,21 @@ begin
     CabinCeiling,CabinFloor,DoorZ+2,DoorZ+14);
   Box(FParts[spEntrance],Shade(A.Colors[crWall],1.08),DoorHalf+52,CabinSide,
     CabinCeiling,CabinFloor,DoorZ+2,DoorZ+14);
-  ZFace(FParts[spFacade],Facade,-HallSide,-DoorHalf-52,HallCeiling,CabinFloor,DoorZ-38,True);
-  ZFace(FParts[spFacade],Facade,DoorHalf+52,HallSide,HallCeiling,CabinFloor,DoorZ-38,True);
-  ZFace(FParts[spFacade],Facade,-DoorHalf-52,DoorHalf+52,HallCeiling,CabinCeiling,DoorZ-38,True);
-  ZFace(FParts[spFacade],Shade(Facade,0.81),-HallSide,-DoorHalf-52,344,CabinFloor,DoorZ-39,True);
-  ZFace(FParts[spFacade],Shade(Facade,0.81),DoorHalf+52,HallSide,344,CabinFloor,DoorZ-39,True);
 end;
 
-procedure TElevatorModel.BuildHall(const A: TAppearance);
-const
-  Width = HallSide;
-  EndZ = -5450;
-  Ceiling = HallCeiling;
+procedure TElevatorModel.BuildShaft;
 var
-  Tiles, Wall, Trim: Cardinal;
-  I, J, Side, X, Z: Integer;
+  I: Integer;
 begin
-  FParts[spHall].Clear;
   FParts[spShaft].Clear;
-  Tiles := $777E7D;
-  Wall := $B5C1BC;
-  Trim := $586F73;
-  if A.Era <= eeEarlyShowa then
-  begin
-    Tiles := $8F7C66;
-    Wall := $BAA98D;
-    Trim := $725646;
-  end;
-  if A.Kind in [ekFreight,ekConstruction,ekMine] then
-  begin
-    Tiles := $676B6C;
-    Wall := $939892;
-    Trim := $656A63;
-  end;
-  case A.Kind of
-    ekHome:
-      begin
-        Tiles := $A4927B;
-        Wall := $D7CEC0;
-        Trim := $88725D;
-      end;
-    ekHospital:
-      begin
-        Tiles := $9DB6B3;
-        Wall := $D6E6E1;
-        Trim := $678E90;
-      end;
-    ekHotel:
-      begin
-        Tiles := $77635A;
-        Wall := $A58E7D;
-        Trim := $81674F;
-      end;
-  end;
-  BuildSpriteSurround(A,Tiles,Wall,Trim);
-  YFace(FParts[spHall],Tiles,-Width,Width,CabinFloor,EndZ,DoorZ);
-  YFace(FParts[spHall],Shade(Wall,0.80),-Width,Width,Ceiling,EndZ,DoorZ,True);
-  for I := -5 to 5 do
-    YFace(FParts[spHall],Shade(Tiles,0.80),I*225-1,I*225+1,CabinFloor-1,EndZ,DoorZ);
-  for J := 1 to 22 do
-  begin
-    Z := DoorZ-J*225;
-    YFace(FParts[spHall],Shade(Tiles,0.80),-Width,Width,CabinFloor-1,Z-1,Z+1);
-  end;
-  for Side := -1 to 1 do
-  begin
-    if Side = 0 then Continue;
-    X := Side*Width;
-    XFace(FParts[spHall],Wall,X,Ceiling,CabinFloor,EndZ,DoorZ,Side < 0);
-    XFace(FParts[spHall],Trim,X-Side,334,CabinFloor,EndZ,DoorZ,Side < 0);
-    for J := 0 to 5 do
-    begin
-      // かご側を向いて降車するときにも、両側の区画が画角に入る。
-      if J = 0 then Z := DoorZ-405
-      else Z := DoorZ-J*835;
-      XFace(FParts[spHall],Shade(Trim,0.92),X-Side,-495,341,Z-185,Z+185,Side < 0);
-      XFace(FParts[spHall],Shade(Trim,1.21),X-2*Side,-455,327,Z-165,Z+165,Side < 0);
-    end;
-  end;
-  for J := 0 to 7 do
-  begin
-    Z := -740-J*610;
-    Box(FParts[spHall],Trim,-260,260,Ceiling,Ceiling+18,Z-111,Z+111);
-    YFace(FParts[spHall],$F0F8F9,-249,249,Ceiling+19,Z-100,Z+100,True,True);
-  end;
-  ZFace(FParts[spHall],Shade(Wall,0.89),-Width,Width,Ceiling,CabinFloor,EndZ,False);
-  Box(FParts[spHall],Trim,-490,490,-556,-477,EndZ+1,EndZ+15);
-  ZFace(FParts[spHall],A.Colors[crAccent],-379,379,-524,-509,EndZ+16,False,1,True);
-  Box(FParts[spHall],Shade(Trim,0.77),-381,381,-441,CabinFloor,EndZ+1,EndZ+6);
-  ZFace(FParts[spHall],$7896A1,-329,-12,-395,322,EndZ+7,False);
-  ZFace(FParts[spHall],$7896A1,12,329,-395,322,EndZ+7,False);
-
-  ZFace(FParts[spShaft],$242C2F,-Width,Width,-3400,3400,DoorZ-260,False);
+  ZFace(FParts[spShaft],$242C2F,-HallSide,HallSide,-3400,3400,DoorZ-260,False);
   for I := -8 to 8 do
   begin
-    Box(FParts[spShaft],$4A5455,-Width,Width,I*305,I*305+19,DoorZ-248,DoorZ-212);
+    Box(FParts[spShaft],$4A5455,-HallSide,HallSide,I*305,I*305+19,DoorZ-248,DoorZ-212);
     Box(FParts[spShaft],$667274,-220,-204,I*305,I*305+275,DoorZ-228,DoorZ-215);
     Box(FParts[spShaft],$667274,204,220,I*305,I*305+275,DoorZ-228,DoorZ-215);
   end;
 end;
-
-procedure TElevatorModel.BuildSpriteSurround(const A: TAppearance; Tiles, Wall, Trim: Cardinal);
-var
-  Extent, FloorY, CeilingY, I, Joint: Integer;
-begin
-  FParts[spSpriteSurround].Clear;
-  Extent := 6800;
-  FloorY := CabinFloor+28;
-  CeilingY := -783;
-  if A.Kind in [ekGlass,ekConstruction,ekMine] then
-  begin
-    // 窓越しの建物と空を見せるため、外側の囲いは眺望メッシュより遠くに置く。
-    Extent := 15000;
-    FloorY := 3040;
-    CeilingY := -5200;
-  end;
-  // かごと通路の周囲にも床、天井、壁を設け、乗降中の画角を覆う。
-  YFace(FParts[spSpriteSurround],Tiles,-Extent,Extent,FloorY,-Extent,Extent);
-  YFace(FParts[spSpriteSurround],Shade(Wall,0.83),-Extent,Extent,CeilingY,-Extent,Extent,True);
-  XFace(FParts[spSpriteSurround],Shade(Wall,0.92),-Extent,-5400,4200,-Extent,Extent,True);
-  XFace(FParts[spSpriteSurround],Shade(Wall,0.92),Extent,-5400,4200,-Extent,Extent,False);
-  ZFace(FParts[spSpriteSurround],Wall,-Extent,Extent,-5400,4200,Extent,True);
-  ZFace(FParts[spSpriteSurround],Wall,-Extent,Extent,-5400,4200,-Extent,False);
-  for I := -12 to 12 do
-  begin
-    Joint := 480*I;
-    YFace(FParts[spSpriteSurround],Shade(Tiles,0.92),Joint-2,Joint+2,FloorY-1,-Extent,Extent);
-    YFace(FParts[spSpriteSurround],Shade(Tiles,0.92),-Extent,Extent,FloorY-1,Joint-2,Joint+2);
-  end;
-  ZFace(FParts[spSpriteSurround],Trim,-Extent,Extent,FloorY-112,FloorY,Extent-2,True);
-  ZFace(FParts[spSpriteSurround],Trim,-Extent,Extent,FloorY-112,FloorY,-Extent+2,False);
-  XFace(FParts[spSpriteSurround],Trim,-Extent+2,FloorY-112,FloorY,-Extent,Extent,True);
-  XFace(FParts[spSpriteSurround],Trim,Extent-2,FloorY-112,FloorY,-Extent,Extent,False);
-end;
-
 
 procedure TElevatorModel.BuildVista;
 var
@@ -562,7 +441,8 @@ begin
   end;
 end;
 
-procedure TElevatorModel.Update(const A: TAppearance; const Schedule: TSchedule; const Pose: TFramePose);
+procedure TElevatorModel.Update(const A: TAppearance; const Schedule: TSchedule; const Pose: TFramePose;
+  HallVariant: THallVariant);
 var
   AppearanceChanged: Boolean;
 begin
@@ -572,11 +452,17 @@ begin
     FValid := False;
     BuildCabin(A);
     BuildEntrance(A);
-    BuildHall(A);
+    BuildShaft;
     FParts[spVista].Clear;
     FParts[spVistaFloors].Clear;
     if A.Kind in [ekGlass,ekConstruction,ekMine] then BuildVista;
     if A.Kind = ekGlass then BuildVistaFloors;
+  end;
+  if AppearanceChanged or (FHallVariant <> HallVariant) then
+  begin
+    FValid := False;
+    BuildLanding(FParts[spFacade],FParts[spHall],FParts[spSpriteSurround],A,HallVariant,
+      CabinWidths[A.Kind].DoorHalf);
   end;
   if AppearanceChanged or (FOpen <> Pose.DoorOpen) then
     BuildDoors(A, Pose.DoorOpen);
@@ -593,6 +479,7 @@ begin
     FloorDisplay(FParts[spCabDisplay],A,Schedule,Pose,0,-535,DoorZ+24,False);
   end;
   FAppearance := A;
+  FHallVariant := HallVariant;
   FOpen := Pose.DoorOpen;
   FFloor := Pose.FloorIndex;
   FDirection := Pose.Direction;

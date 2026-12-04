@@ -27,6 +27,7 @@ type
     Kind, Name: PWideChar;
   end;
   PVertex = ^TVertexColorNorm;
+  PHideRule = ^TFILTER_ITEM_HIDE_RULE;
 
 var
   Dll: HMODULE;
@@ -209,6 +210,7 @@ end;
 function DefaultTiming: TSchedule;
 var
   S: TFxSettings;
+  SameFloor: TSchedule;
   Pose: TFramePose;
   Stage: TTiming;
 begin
@@ -240,7 +242,13 @@ begin
   Check(SameValue(EvaluatePose(S,Result,Result.StartExit+0.5).Yaw,Pi,1E-7) and
     (EvaluatePose(S,Result,Result.StartExit+0.5).Pitch = 0),'Exit looks straight ahead');
   S.ToFloor := S.FromFloor;
-  Check(MakeSchedule(S).Arrive = Result.StartTravel,'Same floor skips moving');
+  Pose := EvaluatePose(S,Result,Result.Arrive-0.001);
+  Check(Pose.Landing = lsDeparture,'Departure landing remains active until arrival');
+  Check(EvaluatePose(S,Result,Result.Arrive).Landing = lsArrival,'Arrival landing is ready before doors open');
+  SameFloor := MakeSchedule(S);
+  Check(SameFloor.Arrive = Result.StartTravel,'Same floor skips moving');
+  Check(EvaluatePose(S,SameFloor,SameFloor.Arrive).Landing = lsArrival,
+    'Same floor uses the arrival landing after closing');
 end;
 
 procedure CheckPov(const S: TSchedule);
@@ -657,6 +665,89 @@ begin
   SetSelect('視点',Ord(pfBackSprite));
 end;
 
+procedure CheckHallBackgrounds(const S: TSchedule);
+var
+  Kind: TElevatorKind;
+  View: TPerformance;
+  Stage: TLandingStage;
+  Variant: THallVariant;
+  Names: array[TLandingStage] of string;
+  Choices: PFILTER_ITEM_SELECT;
+  Rule: PHideRule;
+  Entry: PEntry;
+  Before, After, HiddenBefore, HiddenAfter: Cardinal;
+  Suffix: string;
+begin
+  for Kind := Low(TElevatorKind) to High(TElevatorKind) do
+  begin
+    Suffix := '';
+    if Kind <> ekStandard then Suffix := '（'+KIND_NAMES[Kind]+'）';
+    Names[lsDeparture] := 'フロア前'+Suffix;
+    Names[lsArrival] := 'フロア後'+Suffix;
+    for Stage := Low(TLandingStage) to High(TLandingStage) do
+    begin
+      Choices := Item(Names[Stage],'select');
+      Check(Choices^.Value = Ord(hvFirst),'Default for '+Names[Stage]);
+      for Variant := Low(THallVariant) to High(THallVariant) do
+        with (Choices^.List+Ord(Variant))^ do
+          Check((string(Name) = string(HALL_NAMES[Kind,Variant])) and (Value = Ord(Variant)),
+            'Landing option for '+Names[Stage]);
+      Check((Choices^.List+Ord(High(THallVariant))+1)^.Name = nil,'Landing list terminator');
+      Entry := PEntry(Table^.Items);
+      Rule := nil;
+      while Entry^ <> nil do
+      begin
+        if (string(PItemHeader(Entry^)^.Kind) = 'hiderule') and
+          (string(PItemHeader(Entry^)^.Name) = Names[Stage]) then
+        begin
+          Rule := Entry^;
+          Break;
+        end;
+        Inc(Entry);
+      end;
+      Check((Rule <> nil) and (string(Rule^.ConditionName) = '種類') and
+        (Rule^.ConditionOperator = 1) and (Rule^.ConditionValue = Ord(Kind)),
+        'Landing is shown only for its elevator kind');
+    end;
+
+    SetSelect('種類',Ord(Kind));
+    for View := Low(TPerformance) to High(TPerformance) do
+    begin
+      SetSelect('視点',Ord(View));
+      Sprite := View <> pfFirstPerson;
+      Before := Render(S.StartBoard);
+      if not Sprite then SaveFrame(Format('Hall-%d-A',[Ord(Kind)]));
+      After := Render(S.Finish);
+      SetSelect(Names[lsArrival],Ord(hvSecond));
+      Check(Render(S.StartBoard) = Before,'Arrival selection leaves departure unchanged');
+      Check(Render(S.Finish) <> After,'Arrival selection changes the hall');
+      if not Sprite then SaveFrame(Format('Hall-%d-B',[Ord(Kind)]));
+      Check(Render(S.StartBoard) = Before,'Reverse seek restores departure');
+      After := Render(S.Finish);
+      SetSelect(Names[lsDeparture],Ord(hvSecond));
+      Check(Render(S.Finish) = After,'Departure selection leaves arrival unchanged');
+      Check(Render(S.StartBoard) <> Before,'Departure selection changes the hall');
+      SetSelect(Names[lsDeparture],-1);
+      Check(Render(S.StartBoard) = Before,'Invalid landing value falls back to the first option');
+      SetSelect(Names[lsDeparture],Ord(hvFirst));
+      SetSelect(Names[lsArrival],Ord(hvFirst));
+    end;
+  end;
+  SetSelect('種類',Ord(ekStandard));
+  SetSelect('視点',Ord(pfFirstPerson));
+  Sprite := False;
+  SetCheck('ホール背景を描画',False);
+  HiddenBefore := Render(S.StartBoard);
+  HiddenAfter := Render(S.Finish);
+  SetSelect('フロア前',Ord(hvSecond));
+  SetSelect('フロア後',Ord(hvSecond));
+  Check(Render(S.StartBoard) = HiddenBefore,'Departure hall respects transparency');
+  Check(Render(S.Finish) = HiddenAfter,'Arrival hall respects transparency');
+  SetSelect('フロア前',Ord(hvFirst));
+  SetSelect('フロア後',Ord(hvFirst));
+  SetCheck('ホール背景を描画',True);
+end;
+
 procedure CheckAudio(const S: TSchedule);
   procedure At(T: Double; Expected: Boolean);
   begin
@@ -673,9 +764,15 @@ begin
   At(0,False);
   At(S.StartOpen+0.10,True);
   At(S.StartBoard+0.10,False);
+  At(S.StartClose+0.40,True);
   At(S.StartTravel+0.40,True);
   At(S.Arrive+0.12,True);
   At(S.Finish+1,False);
+  // 同じ階では走行音と到着音が鳴らないため、閉扉後の成分を単独で検査できる。
+  SetTrack('乗車階',1);
+  SetTrack('目的階',1);
+  At(S.EndClose+0.020,False);
+  SetTrack('目的階',6);
   SetTrack('音量',0);
   At(S.Arrive+0.12,False);
 end;
@@ -735,10 +832,12 @@ begin
       CheckBackSprite;
       CheckAddedKinds(Schedule);
       CheckGlassVista(Schedule);
+      CheckHallBackgrounds(Schedule);
       Check(CameraCalls = 0,'Older host never reads the newer camera API');
       SetSelect('視点',Ord(pfFirstPerson));
       CheckAudio(Schedule);
       SetSelect('視点',Ord(pfBackSprite));
+      Sprite := True;
     finally
       Table^.Func_Destroy(1,Video.UserData);
     end;
@@ -771,7 +870,7 @@ begin
       Data.Free;
       FreeLibrary(Dll);
     end;
-    Writeln(Format('PASS: AUF2 registration, both camera APIs, 3 viewpoints, %d presets, timeline, seek and audio',
+    Writeln(Format('PASS: AUF2 registration, both camera APIs, 3 viewpoints, %d presets, 16 halls, timeline, seek and audio',
       [(Ord(High(TElevatorEra))+1)*(Ord(High(TElevatorKind))+1)]));
   except
     on E: Exception do

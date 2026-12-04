@@ -17,6 +17,7 @@ uses
   ElevatorFX_Mesh in 'Source\Common\ElevatorFX_Mesh.pas',
   ElevatorFX_Geometry in 'Source\Common\ElevatorFX_Geometry.pas',
   ElevatorFX_Displays in 'Source\Common\ElevatorFX_Displays.pas',
+  ElevatorFX_Hall in 'Source\Common\ElevatorFX_Hall.pas',
   ElevatorFX_Model in 'Source\Common\ElevatorFX_Model.pas',
   ElevatorFX_Raster in 'Source\Common\ElevatorFX_Raster.pas',
   ElevatorFX_Renderer in 'Source\Common\ElevatorFX_Renderer.pas',

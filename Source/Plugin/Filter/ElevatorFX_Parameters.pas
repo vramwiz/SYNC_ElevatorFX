@@ -18,8 +18,10 @@ uses System.Math, AviUtl2FilterTypes, PluginFilterTable, Motion_Gaze;
 
 const
   ModeName = '視点';
+  KindName = '種類';
   ColorCheckName = 'プリセット配色を使う';
   AutoAppearance = 'プリセットに合わせる';
+  LandingNames: array[TLandingStage] of string = ('フロア前', 'フロア後');
   ModeOptions: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'一人称'; Value:Ord(pfFirstPerson)), (Name:'正面'; Value:Ord(pfFrontSprite)),
     (Name:'背面'; Value:Ord(pfBackSprite)), (Name:nil; Value:0));
@@ -32,6 +34,10 @@ var
   DoorOptions: array[0..Ord(High(TDoorStyle))+2] of TFILTER_ITEM_SELECT_ITEM;
   IndicatorOptions: array[0..Ord(High(TIndicatorStyle))+2] of TFILTER_ITEM_SELECT_ITEM;
   Hall, UseColors: TFILTER_ITEM_CHECK;
+  HallItems: array[TElevatorKind,TLandingStage] of TFILTER_ITEM_SELECT;
+  HallItemNames: array[TElevatorKind,TLandingStage] of string;
+  HallOptions: array[TElevatorKind,0..Ord(High(THallVariant))+1] of TFILTER_ITEM_SELECT_ITEM;
+  HideHall: array[TElevatorKind,TLandingStage] of TFILTER_ITEM_HIDE_RULE;
   Colors: array[TColorRole] of TFILTER_ITEM_COLOR;
   HideColor: array[TColorRole] of TFILTER_ITEM_HIDE_RULE;
   Timing: array[TTiming] of TFILTER_ITEM_TRACK;
@@ -63,6 +69,8 @@ var
   A: TAppearance;
   Role: TColorRole;
   Stage: TTiming;
+  Kind: TElevatorKind;
+  Landing: TLandingStage;
 begin
   A := PresetAppearance(eeReiwa,ekStandard);
   Options(ERA_NAMES,EraOptions);
@@ -70,7 +78,7 @@ begin
   Options(DOOR_NAMES,DoorOptions,True);
   Options(INDICATOR_NAMES,IndicatorOptions,True);
   AddSelect(ModeItem,ModeName,Ord(pfFirstPerson),@ModeOptions[0]);
-  AddSelect(KindItem,'種類',Ord(ekStandard),@KindOptions[0]);
+  AddSelect(KindItem,KindName,Ord(ekStandard),@KindOptions[0]);
   AddTrack(FromFloor,'乗車階',1,-99,99,1);
   AddTrack(ToFloor,'目的階',6,-99,99,1);
 
@@ -83,6 +91,20 @@ begin
   AddSelect(DoorItem,'扉の方式',-1,@DoorOptions[0]);
   AddSelect(IndicatorItem,'階数表示',-1,@IndicatorOptions[0]);
   AddCheck(Hall,'ホール背景を描画',1);
+  for Kind := Low(TElevatorKind) to High(TElevatorKind) do
+  begin
+    Options(HALL_NAMES[Kind],HallOptions[Kind]);
+    for Landing := Low(TLandingStage) to High(TLandingStage) do
+    begin
+      // ホストは名前で設定を保存する。種類ごとに固有の名前を保持する。
+      HallItemNames[Kind,Landing] := LandingNames[Landing];
+      if Kind <> ekStandard then
+        HallItemNames[Kind,Landing] := HallItemNames[Kind,Landing]+'（'+KIND_NAMES[Kind]+'）';
+      AddSelect(HallItems[Kind,Landing],PWideChar(HallItemNames[Kind,Landing]),
+        Ord(hvFirst),@HallOptions[Kind,0]);
+      AddHideRule(HideHall[Kind,Landing],HallItems[Kind,Landing].Name,KindName,1,Ord(Kind));
+    end;
+  end;
   AddCheck(UseColors,ColorCheckName,1);
   for Role := Low(TColorRole) to High(TColorRole) do
   begin
@@ -110,6 +132,8 @@ var
   Stage: TTiming;
   Era: TElevatorEra;
   Kind: TElevatorKind;
+  Landing: TLandingStage;
+  VariantValue: Integer;
 
   function ReadTrack(const Item: TFILTER_ITEM_TRACK; Initial: Double): Double;
   begin
@@ -133,6 +157,13 @@ begin
   for Stage := Low(TTiming) to High(TTiming) do
     Result.Timing[Stage] := ReadTrack(Timing[Stage],TRACK_TIMING[Stage].Initial);
   Result.Hall := Hall.Value <> 0;
+  for Landing := Low(TLandingStage) to High(TLandingStage) do
+  begin
+    VariantValue := HallItems[Kind,Landing].Value;
+    Result.HallVariants[Landing] := hvFirst;
+    if InRange(VariantValue,Ord(Low(THallVariant)),Ord(High(THallVariant))) then
+      Result.HallVariants[Landing] := THallVariant(VariantValue);
+  end;
   Result.EyeHeight := ReadTrack(EyeHeight,DefaultEyeHeight);
   Result.WalkingBob := ReadTrack(Bob,DefaultWalkingBob);
   Result.GazeX := ReadTrack(GazeX,ElevatorFX_Settings.DefaultGazeX);

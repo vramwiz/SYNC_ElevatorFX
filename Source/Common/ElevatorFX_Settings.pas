@@ -11,6 +11,8 @@ type
   TElevatorEra = (eeMeiji, eeEarlyShowa, eeMidShowa, eeLateShowa, eeHeisei, eeReiwa, eeFuture);
   TElevatorKind = (ekStandard, ekGlass, ekFreight, ekConstruction, ekMine,
     ekHome, ekHospital, ekHotel);
+  TLandingStage = (lsDeparture, lsArrival);
+  THallVariant = (hvFirst, hvSecond);
   TDoorStyle = (dsCenter, dsSingle, dsMulti, dsLattice, dsGlass, dsFreight);
   TIndicatorStyle = (isNeedle, isLamps, isSegment, isDots, isLCD, isFuture);
   TPanelStyle = (psMechanical, psMetal, psTouch);
@@ -39,6 +41,7 @@ type
     FromFloor, ToFloor: Integer;
     Timing: array[TTiming] of Double;
     Hall: Boolean;
+    HallVariants: array[TLandingStage] of THallVariant;
     EyeHeight, WalkingBob, GazeX, GazeY, GazePeriod, SoundVolume: Double;
   end;
 
@@ -47,6 +50,15 @@ const
     '昭和中期風', '昭和後期風', '平成風', '令和風', '近未来風');
   KIND_NAMES: array[TElevatorKind] of PWideChar = ('標準', '展望・ガラス張り',
     '貨物用', '工事用カゴ式', '鉱山用カゴ式', '住宅用', '寝台用', 'ホテル用');
+  HALL_NAMES: array[TElevatorKind,THallVariant] of PWideChar = (
+    ('オフィスの乗り場', '商業施設の通路'),
+    ('吹き抜けロビー', '展望フロア'),
+    ('倉庫の通路', '荷さばき場'),
+    ('コンクリートの工事階', '足場の乗り場'),
+    ('坑道の乗り場', '坑内の積み込み場'),
+    ('集合住宅の廊下', '住宅の玄関ホール'),
+    ('外来の廊下', '病棟の廊下'),
+    ('ホテルのロビー', '客室階の廊下'));
   DOOR_NAMES: array[TDoorStyle] of PWideChar = ('中央開き', '片開き', '多枚扉',
     '蛇腹格子扉', 'ガラス扉', '貨物用扉');
   INDICATOR_NAMES: array[TIndicatorStyle] of PWideChar = ('針式', '階数別ランプ式',
